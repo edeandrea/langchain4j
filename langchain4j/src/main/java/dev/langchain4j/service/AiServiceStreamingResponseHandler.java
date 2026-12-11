@@ -315,7 +315,8 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
 
     @Override
     public void onCompleteToolCall(CompleteToolCall completeToolCall) {
-        if ((toolExecutor != null) && !decidesToolCalls) {
+        // a call of a round over the limit does not start: the limit fails the invocation once the response is complete
+        if ((toolExecutor != null) && !decidesToolCalls && (toolCallingRoundTripsLeft > 0)) {
             startConcurrently(completeToolCall.index(), completeToolCall.toolExecutionRequest());
         }
     }
