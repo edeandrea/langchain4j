@@ -1465,13 +1465,15 @@ public class ToolService {
         ChatRequest lastChatRequest = null;
         while (true) {
 
-            if (roundTripsLeft-- == 0) {
+            AiMessage aiMessage = chatResponse.aiMessage();
+
+            // a response that requests tools consumes one round, whatever the number of its calls; a final answer
+            // consumes none
+            if (aiMessage.hasToolExecutionRequests() && (roundTripsLeft-- == 0)) {
                 throw runtime(
                         "Something is wrong, exceeded %s tool calling round trips (maxToolCallingRoundTrips)",
                         maxToolCallingRoundTrips);
             }
-
-            AiMessage aiMessage = chatResponse.aiMessage();
 
             // with a tool call policy, the calls are decided before the LLM response is stored, so that a suspended LLM
             // response is stored with its mark
@@ -1856,13 +1858,15 @@ public class ToolService {
                 return CompletableFuture.failedFuture(new CancellationException());
             }
 
-            if (roundTripsLeft == 0) {
+            AiMessage aiMessage = chatResponse.aiMessage();
+
+            // a response that requests tools consumes one round, whatever the number of its calls; a final answer
+            // consumes none
+            if (aiMessage.hasToolExecutionRequests() && (roundTripsLeft == 0)) {
                 return CompletableFuture.failedFuture(runtime(
                         "Something is wrong, exceeded %s tool calling round trips (maxToolCallingRoundTrips)",
                         maxToolCallingRoundTrips));
             }
-
-            AiMessage aiMessage = chatResponse.aiMessage();
 
             if (resumedRound != null) {
                 // the suspended LLM response is already in the history, and its calls were decided; the suspended
