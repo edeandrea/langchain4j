@@ -2262,7 +2262,10 @@ as `ToolService` so that guardrail reprompts can reuse the tools.
 Tool calls during output guardrail reprompts go directly to the runner and bypass `ToolService` overrides.
 
 For direct runner calls, set `ToolLoopConfig.toolGuardrailService` to enable tool guardrails.
-Core does this for each AI Service. When preparing a `ToolServiceContext`, use the same tool guardrail
+Core does this for each AI Service.
+Without it, a run fails with an `IllegalStateException` if a tool has guardrails set on its `AiServiceTool`.
+Guardrails declared only by annotation are not detected and are skipped.
+When preparing a `ToolServiceContext`, use the same tool guardrail
 service instance as the captured configuration
 (see [Running the tool guardrails in your own tool loop](/tutorials/tool-guardrails#running-the-tool-guardrails-in-your-own-tool-loop)).
 A reprompt that reuses the tools of an earlier run must use the same guardrail service instance as that run (or none,

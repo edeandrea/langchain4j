@@ -18,6 +18,7 @@ import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.guardrail.ToolOutputGuardrailResult;
 import dev.langchain4j.internal.CurrentInvocation;
 import dev.langchain4j.invocation.InvocationContext;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
@@ -46,6 +47,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -453,6 +455,37 @@ class ToolLoopRunnerTest {
         var tools = List.of(WEATHER.toolSpecification());
         assertThat(result.toolExecutions()).singleElement().returns("rain", ToolExecution::result);
         assertThat(model.requests).extracting(ChatRequest::toolSpecifications).containsExactly(tools, tools);
+    }
+
+    @Test
+    void prepared_tools_without_a_guardrail_service_accept_a_guarded_tool_added_between_rounds() {
+        var model = new ScriptedModel(ANSWER);
+        var guarded = scriptedTool("late", (call, id) -> "raw").toBuilder()
+                .toolOutputGuardrails(output -> ToolOutputGuardrailResult.success())
+                .build();
+        var isPrepared = new AtomicBoolean();
+        var prepared = new ToolService()
+                .createContextForLoop(
+                        List.of(WEATHER),
+                        List.of(input ->
+                                new ToolProviderResult(isPrepared.getAndSet(true) ? List.of(guarded) : List.of())),
+                        FIRST.messages(),
+                        model.invocation);
+        var request = ToolLoopContexts.withPreparedTools(ToolLoopRequest.builder(defaults), prepared, null)
+                .invocationContext(model.invocation)
+                .executionProfile(profile)
+                .modelInvoker(model)
+                .messages(FIRST.messages())
+                .firstResponse(responseWithToolCalls(toolCall("1", "weather")))
+                .build();
+
+        runner.run(request).join();
+
+        assertThat(model.requests)
+                .singleElement()
+                .returns(
+                        List.of(WEATHER.toolSpecification(), guarded.toolSpecification()),
+                        ChatRequest::toolSpecifications);
     }
 
     @Test

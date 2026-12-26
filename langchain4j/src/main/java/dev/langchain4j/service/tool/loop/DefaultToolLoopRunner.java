@@ -50,6 +50,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 final class DefaultToolLoopRunner implements ToolLoopRunner {
@@ -93,7 +94,25 @@ final class DefaultToolLoopRunner implements ToolLoopRunner {
         var context = CurrentInvocation.callWith(
                 invocation,
                 () -> service.createContextForLoop(resolved, request.dynamicToolProviders(), messages, invocation));
+        ensureGuardrailsCanRun(request.config(), context.tools().values().stream());
         return new InitialTools(context, Optional.ofNullable(search));
+    }
+
+    /**
+     * Rejects tools whose guardrails would be skipped because the configuration has no service to run them.
+     * Only guardrails set on the {@link AiServiceTool} are visible here. The service itself finds the annotations.
+     */
+    private static void ensureGuardrailsCanRun(ToolLoopConfig config, Stream<AiServiceTool> tools) {
+        if (config.toolGuardrailService().isEmpty()) {
+            tools.filter(tool -> !tool.toolInputGuardrails().isEmpty()
+                            || !tool.toolOutputGuardrails().isEmpty())
+                    .findFirst()
+                    .ifPresent(tool -> {
+                        throw new IllegalStateException(
+                                "Tool '%s' has guardrails, but ToolLoopConfig has no toolGuardrailService to run them"
+                                        .formatted(tool.name()));
+                    });
+        }
     }
 
     private static ToolService createToolBindingService(ToolLoopConfig config, @Nullable ToolSearchService search) {
@@ -951,8 +970,7 @@ final class DefaultToolLoopRunner implements ToolLoopRunner {
                     .filter(user -> request.chatMemory().isPresent())
                     .map(user -> UserMessage.replaceLast(historyMessages, user))
                     .orElse(historyMessages);
-            tools = CurrentInvocation.callWith(
-                    invocation, () -> ToolService.refreshDynamicProviders(tools, messages, invocation));
+            tools = refreshDynamicTools(messages);
             if (search != null) {
                 tools = ToolSearchService.addFoundTools(tools, ToolService.resultsOf(outcome));
             }
@@ -966,6 +984,18 @@ final class DefaultToolLoopRunner implements ToolLoopRunner {
                     .messages(messages)
                     .parameters(parameters)
                     .build();
+        }
+
+        private ToolServiceContext refreshDynamicTools(List<ChatMessage> messages) {
+            var refreshed = CurrentInvocation.callWith(
+                    invocation, () -> ToolService.refreshDynamicProviders(tools, messages, invocation));
+            // A caller of the legacy ToolService loop methods prepares its own tools, possibly without a service.
+            if (request.preparedTools().isEmpty()) {
+                var known = tools.tools().keySet();
+                ensureGuardrailsCanRun(
+                        config, refreshed.tools().values().stream().filter(tool -> !known.contains(tool.name())));
+            }
+            return refreshed;
         }
 
         private ChatRequestParameters buildToolParameters() {

@@ -12,6 +12,8 @@
  * policies, and asks the framework's model invoker for each response.
  * Tool guardrails run only when the configuration has a
  * {@link dev.langchain4j.service.tool.loop.ToolLoopConfig#toolGuardrailService() tool guardrail service}.
+ * Without one, a run fails if a tool has guardrails set on its {@link dev.langchain4j.service.tool.AiServiceTool}.
+ * Guardrails declared only by annotation are not detected and are skipped.
  * When tool approval is enabled, a policy can suspend a call to an unknown tool even when
  * no tools were registered.
  * <p>

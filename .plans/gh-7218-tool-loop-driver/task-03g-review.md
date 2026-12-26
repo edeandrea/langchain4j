@@ -38,6 +38,7 @@ There are no correctness bugs in the 03g changes. Finding 1 is a design gap that
      - (a) Recommended: keep the parity, and state it in a black-box way. That means the corrected Javadoc from finding 4 on the setter and the accessor, a sentence in `package-info.java` for frameworks, a loop test that pins it (a tool with an output guardrail and no service: the guardrail does not run, and the raw result reaches the model), and a PR note.
      - (b) Fail the run with `IllegalStateException` naming the tool when a resolved or refreshed tool has programmatic guardrails and the config has no service. This is safer for the common programmatic case, but it only catches some cases (annotations are invisible) and adds a check that core never needs.
      - (c) Log a WARN once per run for the same condition as (b), without failing.
+   - **Reversed by the user on 2026-12-26 after PR feedback: (b).** The runner fails the run. The decision below is superseded.
    - Decided by the user on 2026-12-15: **(a).** Recorded in the PLAN.md Tool inputs row as "Missing guardrail service", with a PR note ("Tool guardrails need the guardrail service").
      - Setter and accessor Javadoc: use finding 4's suggested text, which replaces 03g's sentence and drops "binds".
      - `package-info.java`: after "The runner records AI messages and tool results, checks the round limit, runs tool guardrails and policies, ...", add a sentence such as "Tool guardrails run only when the configuration has a tool guardrail service."

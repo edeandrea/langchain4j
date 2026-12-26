@@ -28,7 +28,8 @@ The runner handles tool execution, guardrails, compensation and follow-up reques
 
 :::note
 When calling the runner directly, set `ToolLoopConfig.Builder.toolGuardrailService(..)` to enable tool guardrails.
-Without that service, even guardrails declared on individual tools do not run.
+Without it, a run fails with an `IllegalStateException` if a tool has guardrails set on its `AiServiceTool`.
+Guardrails declared only by annotation are not detected and are skipped.
 For an output guardrail reprompt, pass the new response to `firstResponse(..)` and the original result to
 `reusingToolsOf(..)`. Use the same guardrail service instance as the original run, or none if it had none.
 If your framework supplies a prepared tool context, keep its tool guardrail service instance in the captured configuration.

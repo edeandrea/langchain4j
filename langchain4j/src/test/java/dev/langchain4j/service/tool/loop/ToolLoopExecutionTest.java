@@ -27,6 +27,7 @@ import dev.langchain4j.observability.api.event.ToolInputGuardrailExecutedEvent;
 import dev.langchain4j.observability.api.listener.ToolExecutedEventListener;
 import dev.langchain4j.observability.api.listener.ToolInputGuardrailExecutedListener;
 import dev.langchain4j.service.guardrail.ToolGuardrailService;
+import dev.langchain4j.service.tool.AiServiceTool;
 import dev.langchain4j.service.tool.BeforeToolExecution;
 import dev.langchain4j.service.tool.ToolErrorHandlerResult;
 import dev.langchain4j.service.tool.ToolExecution;
@@ -36,6 +37,7 @@ import dev.langchain4j.service.tool.loop.ScriptedModel.ScriptedOutput;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +46,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -130,18 +133,12 @@ class ToolLoopExecutionTest {
                         message -> assertThat(message.text()).isEqualTo("sanitized"));
     }
 
-    @ParameterizedTest(name = "dynamic provider = {0}")
-    @ValueSource(booleans = {true, false})
-    void without_a_guardrail_service_the_runner_skips_the_output_guardrail_and_sends_the_raw_result(boolean isDynamic) {
-        var response = responseWithToolCalls(toolCall("1", "weather"));
-        var model = new ScriptedModel(response, ANSWER);
-        var guardrailCalls = new AtomicInteger();
-        var guarded = WEATHER.toBuilder()
-                .toolOutputGuardrails((ScriptedOutput) output -> {
-                    guardrailCalls.incrementAndGet();
-                    return ToolOutputGuardrailResult.successWith("sanitized");
-                })
-                .build();
+    @ParameterizedTest(name = "dynamic provider = {0}, input guardrail = {1}")
+    @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+    void without_a_guardrail_service_a_guarded_tool_fails_the_run_before_the_model_is_called(
+            boolean isDynamic, boolean isInput) {
+        var model = new ScriptedModel(responseWithToolCalls(toolCall("1", "weather")), ANSWER);
+        var guarded = guardedTool("weather", isInput);
         var requestBuilder =
                 model.requestBuilder(config.toolGuardrailService(null).build(), profile);
         if (isDynamic) {
@@ -152,20 +149,42 @@ class ToolLoopExecutionTest {
             requestBuilder.staticToolResolver(() -> List.of(guarded));
         }
 
-        var result = runner.run(requestBuilder.build()).join();
+        var result = runner.run(requestBuilder.build());
 
-        assertThat(guardrailCalls).hasValue(0);
+        assertMissingGuardrailService(result, "weather");
+        assertThat(model.requests).isEmpty();
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void without_a_guardrail_service_a_guarded_tool_added_between_rounds_fails_the_run() {
+        var model = new ScriptedModel(responseWithToolCalls(toolCall("1", "weather")), ANSWER);
+        var guarded = guardedTool("late", false);
+        var request = model.requestBuilder(config.toolGuardrailService(null).build(), profile)
+                .dynamicToolProviders(
+                        List.of(input -> new ToolProviderResult(events.isEmpty() ? List.of() : List.of(guarded))))
+                .build();
+
+        var result = runner.run(request);
+
+        assertMissingGuardrailService(result, "late");
+        assertThat(model.requests).hasSize(1);
         assertThat(events).singleElement().returns("rain", ToolExecutedEvent::resultText);
-        assertThat(result.toolExecutions())
-                .singleElement()
-                .returns("rain", ToolExecution::result)
-                .returns(false, ToolExecution::isResultReplaced);
-        assertThat(model.requests.get(1).messages())
-                .startsWith(USER, response.aiMessage())
-                .last()
-                .isInstanceOfSatisfying(
-                        ToolExecutionResultMessage.class,
-                        message -> assertThat(message.text()).isEqualTo("rain"));
+    }
+
+    private static AiServiceTool guardedTool(String name, boolean isInput) {
+        var builder = ScriptedModel.scriptedTool(name, (call, id) -> "raw").toBuilder();
+        return (isInput
+                        ? builder.toolInputGuardrails((ScriptedInput) input -> ToolInputGuardrailResult.success())
+                        : builder.toolOutputGuardrails((ScriptedOutput) output -> ToolOutputGuardrailResult.success()))
+                .build();
+    }
+
+    private static void assertMissingGuardrailService(CompletableFuture<ToolLoopResult> result, String toolName) {
+        assertThatThrownBy(result::join)
+                .cause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContainingAll("'%s'".formatted(toolName), "toolGuardrailService");
     }
 
     @ParameterizedTest

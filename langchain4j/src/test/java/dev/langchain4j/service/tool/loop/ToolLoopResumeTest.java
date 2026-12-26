@@ -10,6 +10,7 @@ import static dev.langchain4j.service.tool.loop.ScriptedModel.responseWithToolCa
 import static dev.langchain4j.service.tool.loop.ScriptedModel.scriptedTool;
 import static dev.langchain4j.service.tool.loop.ScriptedModel.toolCall;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
@@ -141,6 +142,36 @@ class ToolLoopResumeTest {
         assertThat(followUp.messages()).containsExactly(USER, first.aiMessage(), buildWeatherResult("1", "validated"));
         assertThat(providerHistory).containsExactly(marked, followUp.messages());
         assertThat(memory.messages()).hasSize(4).endsWith(ANSWER.aiMessage());
+    }
+
+    @Test
+    void a_resume_without_a_guardrail_service_leaves_the_approval_of_a_guarded_tool_available() {
+        var guarded = createCountingWeatherTool().toBuilder()
+                .toolInputGuardrails((ScriptedInput) input -> ToolInputGuardrailResult.success())
+                .build();
+        var guardrailService =
+                ToolGuardrailService.builder(ToolLoopResumeTest.class).build();
+        config.toolGuardrailService(guardrailService);
+        var response = suspendRound(first, guarded).approveAll();
+        var marked = memory.messages();
+        config.toolGuardrailService(null);
+        var unguarded = createResumeRequestBuilder(response, model)
+                .staticToolResolver(() -> List.of(guarded))
+                .build();
+
+        assertThatThrownBy(runner.run(unguarded)::join)
+                .cause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("toolGuardrailService");
+        assertThat(executions).hasValue(0);
+        assertThat(memory.messages()).containsExactlyElementsOf(marked);
+
+        config.toolGuardrailService(guardrailService);
+        var retry = createResumeRequestBuilder(response, model)
+                .staticToolResolver(() -> List.of(guarded))
+                .build();
+        assertThat(runner.run(retry).join()).isInstanceOf(ToolLoopResult.Completed.class);
+        assertThat(executions).hasValue(1);
     }
 
     @Test

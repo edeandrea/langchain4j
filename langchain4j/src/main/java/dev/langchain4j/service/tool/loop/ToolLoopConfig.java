@@ -143,7 +143,8 @@ public sealed interface ToolLoopConfig permits DefaultToolLoopConfig {
     AiServiceListenerRegistrar eventListenerRegistrar();
 
     /**
-     * Returns the service that runs tool guardrails. When empty, no tool guardrails run.
+     * Returns the service that runs tool guardrails. When empty, no tool guardrails run, and a run fails
+     * if a tool has guardrails set on its {@link dev.langchain4j.service.tool.AiServiceTool}.
      *
      * @since 1.26.0
      */
@@ -364,8 +365,12 @@ public sealed interface ToolLoopConfig permits DefaultToolLoopConfig {
         }
 
         /**
-         * Sets the service that runs tool guardrails. Without it, the runner runs no tool guardrails,
-         * including those declared on the tools from the {@link StaticToolResolver} or a dynamic tool provider.
+         * Sets the service that runs tool guardrails. Without it, no tool guardrails run.
+         * The run fails with an {@link IllegalStateException} if a tool from the {@link StaticToolResolver}
+         * or a dynamic tool provider has guardrails set on its
+         * {@link dev.langchain4j.service.tool.AiServiceTool}. When a dynamic provider adds such a tool
+         * between rounds, tools from earlier rounds have already run and are not compensated.
+         * Guardrails declared only by annotation are not detected and are skipped.
          *
          * @since 1.26.0
          */
